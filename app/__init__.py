@@ -27,6 +27,7 @@ def create_app(config=None):
     from app.routes.api_sharing import api_sharing_bp
     from app.routes.api_events import api_events_bp
     from app.routes.api_config import api_config_bp
+    from app.routes.api_analyze import api_analyze_bp
     
     # Register Blueprints
     app.register_blueprint(views_bp)
@@ -36,6 +37,7 @@ def create_app(config=None):
     app.register_blueprint(api_sharing_bp)
     app.register_blueprint(api_events_bp)
     app.register_blueprint(api_config_bp)
+    app.register_blueprint(api_analyze_bp, url_prefix='/api')
 
     import gzip
     from flask import request
