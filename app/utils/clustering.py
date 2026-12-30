@@ -299,11 +299,14 @@ def audit_and_split_contaminated_clusters(
         d_inv_sqrt = 1.0 / np.sqrt(d)
         L_sym = np.eye(len(idx)) - (W * d_inv_sqrt[:, None]) * d_inv_sqrt[None, :]
 
+        # Se aparta el autovector trivial. Si los dos núcleos no se tocan, hay dos autovalores cero y eigh puede
+        # devolver cualquier mezcla de los dos: el signo no separaba nada, justo en el caso más claro.
+        trivial = np.sqrt(d / d.sum())
         try:
-            vals, vecs = np.linalg.eigh(L_sym)
-            if len(vals) > 2 and vals[1] < fiedler_threshold and (vals[2] / max(vals[1], 1e-5)) > 2.2:
+            vals, vecs = np.linalg.eigh(L_sym + 2.0 * np.outer(trivial, trivial))
+            if len(vals) > 2 and vals[0] < fiedler_threshold and (vals[1] / max(vals[0], 1e-5)) > 2.2:
                 # Bimodalidad detectada: partición por corte espectral
-                fiedler_vec = vecs[:, 1]
+                fiedler_vec = vecs[:, 0]
                 part_split = fiedler_vec > 0
                 part1_idx = idx[part_split]
                 part2_idx = idx[~part_split]
