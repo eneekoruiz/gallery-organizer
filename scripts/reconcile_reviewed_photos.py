@@ -119,6 +119,17 @@ def atomic_pickle(path, value):
             temp_path.unlink(missing_ok=True)
 
 
+def only_one(handle):
+    """Falla si otra copia del programa tiene ya este archivo."""
+    try:
+        import msvcrt
+    except ImportError:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    else:
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--apply', action='store_true')
@@ -130,10 +141,9 @@ def main():
     from app.services.content_analysis_service import content_sha256, model_version, load_analysis, save_analysis
     job = APP_DIR / 'scratch' / 'revisadas-ia'
     job.mkdir(parents=True, exist_ok=True)
-    import msvcrt
     lock = (job / 'run.lock').open('a+b')
     lock.seek(0)
-    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+    only_one(lock)
     cv2.setNumThreads(1)
     source = RESULTADOS_DIR / 'Dudosos' / 'Revisado por IA'
     with (APP_DIR / 'centroids.pkl').open('rb') as file:

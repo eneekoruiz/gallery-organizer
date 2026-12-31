@@ -2,6 +2,7 @@ from app.utils.files import get_file_key
 from app.services.apple_service import detect_device_origin
 from app.services.group_album_service import group_albums, is_group_album, trusted_identities
 from flask import Blueprint, jsonify, request, Response, send_file
+import ntpath
 import os
 import json
 import datetime
@@ -699,7 +700,7 @@ def get_gallery(force_reload=False):
             if not info or info.get('deleted_locally'):
                 continue
             if info.get('cloud_source') == 'icloud' or 'icloud photos' in str(p_str).lower() or bool(info.get('original_icloud_path')) or 'espalda' in str(info.get('identity', '')).lower() or 'espalda' in str(p_str).lower():
-                fname = os.path.basename(p_str)
+                fname = ntpath.basename(p_str)  # la ruta es la del PC con iCloud, aunque esto corra en Linux
                 cat = info.get('category', '📋 Revisión / Por Organizar')
                 ident = info.get('identity', '❓ Desconocidos (Por Identificar)')
 
