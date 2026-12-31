@@ -16,9 +16,8 @@ def main(argv=None) -> int:
     analyze_cmd.add_argument("--since", help="Fotos nuevas desde esta fecha ISO (watermark)")
     analyze_cmd.add_argument("--profile", choices=["plena", "silencioso", "noche"],
                              help="Potencia según presencia (o SMART_GALLERY_POWER_PROFILE)")
-    analyze_cmd.add_argument("--cache", help="Ruta de la caché incremental "
-                             "(experimento; o SMART_GALLERY_ANALYZE_CACHE). "
-                             "Sin ella, análisis completo como siempre")
+    analyze_cmd.add_argument("--cache", help="Archivo donde recordar lo ya calculado, para no volver a abrir "
+                             "las fotos sin cambios (o SMART_GALLERY_ANALYZE_CACHE)")
     analyze_cmd.add_argument("--json", action="store_true", help="Salida JSON (único formato)")
     args = parser.parse_args(argv)
 

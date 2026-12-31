@@ -95,16 +95,12 @@ POWER_PROFILES = {
 
 def analyze(root, since: str | None = None, profile: str | None = None,
             cache_path=None) -> dict:
-    # EXPERIMENTO caché incremental (opt-in): con cache_path o la variable
-    # SMART_GALLERY_ANALYZE_CACHE, SHA-256/dHash/EXIF de fotos sin cambios
-    # (misma ruta relativa, tamaño y mtime_ns) se reutilizan sin abrir el
-    # archivo. Sin caché, comportamiento idéntico al anterior y el esquema
-    # del informe no cambia en ningún caso (sin campos extra).
+    # Con caché, las fotos que no han cambiado no se vuelven a abrir; el informe es el mismo.
     cache = None
     cache_path = cache_path or os.getenv("SMART_GALLERY_ANALYZE_CACHE")
     if cache_path:
         from smart_gallery.incremental_cache import IncrementalCache
-        cache = IncrementalCache(cache_path)
+        cache = IncrementalCache(cache_path, root)
     profile = (profile or os.getenv("SMART_GALLERY_POWER_PROFILE", "silencioso")).lower()
     if profile not in POWER_PROFILES:
         raise ValueError(f"Perfil de potencia desconocido: {profile}")

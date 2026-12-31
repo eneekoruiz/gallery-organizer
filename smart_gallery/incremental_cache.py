@@ -1,30 +1,16 @@
-"""Caché incremental para el análisis programable (EXPERIMENTO).
+"""Lo que ya se calculó de cada foto, para no volver a abrirla si no ha cambiado.
 
-Problema: `smart_gallery.analyze.analyze()` recalcula en cada pasada, para
-cada foto, el SHA-256 completo, el dHash (abre y decodifica la imagen con
-PIL) y la fecha EXIF (abre la imagen otra vez). En una fototeca grande que
-apenas cambia entre pasadas mensuales, casi todo ese trabajo es repetido.
+Guarda, por ruta relativa y junto al tamaño y la fecha de modificación, el SHA-256, el dHash
+y la fecha EXIF. Si el tamaño o la fecha cambian, se vuelve a calcular. Lo único que se escapa
+es un archivo cambiado que conserve las dos cosas; el análisis solo informa, no borra nada.
 
-Esta caché guarda por ruta RELATIVA la huella (tamaño + mtime_ns) junto al
-SHA-256, el dHash y la fecha EXIF ya calculados. Si la huella coincide, la
-pasada siguiente reutiliza los valores sin abrir el archivo. Si el archivo
-cambia (tamaño o mtime), la entrada se ignora y se recalcula: nunca se
-sirve un hash de un contenido distinto salvo colisión de huella
-(mismo tamaño y mismo mtime_ns con contenido distinto, ver riesgos en
-`docs/auditoria-experimento.md`).
-
-Diseño deliberadamente conservador:
-- Solo biblioteca estándar; un único JSON versionado.
-- Opt-in: sin ruta de caché, `analyze()` se comporta como antes.
-- Tolerante a fallos: caché corrupta, de otra versión o no escribible
-  degrada a "sin caché", nunca rompe el análisis.
-- Guardado atómico (temporal + os.replace) y poda de rutas desaparecidas.
-- Sin rutas absolutas: solo rutas relativas a la raíz analizada.
-- Seguro entre hilos (analyze usa ThreadPoolExecutor en perfiles con
-  workers > 1): get/put van bajo lock; el guardado es de un solo hilo.
+- Es opcional: sin ruta de caché, `analyze()` hace lo de siempre.
+- Una caché rota, de otra versión o que no se puede escribir equivale a no tenerla.
+- Cada carpeta analizada tiene su parte, identificada sin guardar su ruta.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -75,8 +61,10 @@ def _valid_entry(raw) -> CacheEntry | None:
 class IncrementalCache:
     """Caché huella -> (sha256, dhash, taken_at) persistida en JSON."""
 
-    def __init__(self, path):
+    def __init__(self, path, root=""):
         self.path = Path(path)
+        self._root = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:16] if root else ""
+        self._others: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._entries: dict[str, dict] = {}
         self.hits = 0
@@ -91,7 +79,11 @@ class IncrementalCache:
             return  # no existe o corrupta: se empieza vacía
         if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
             return  # otra versión: no se interpreta, se regenera
-        entries = data.get("entries")
+        roots = data.get("roots")
+        if not isinstance(roots, dict):
+            return
+        self._others = {root: entries for root, entries in roots.items() if root != self._root}
+        entries = roots.get(self._root)
         if isinstance(entries, dict):
             self._entries = {
                 rel: raw for rel, raw in entries.items()
@@ -153,7 +145,7 @@ class IncrementalCache:
     def save(self) -> bool:
         """Guardado atómico. False si no se pudo (el análisis sigue igual)."""
         with self._lock:
-            payload = {"version": CACHE_VERSION, "entries": self._entries}
+            payload = {"version": CACHE_VERSION, "roots": {**self._others, self._root: self._entries}}
             text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
         try:

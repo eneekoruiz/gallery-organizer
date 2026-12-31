@@ -15,6 +15,10 @@ curl -X POST http://127.0.0.1:8000/api/analyze -H 'Content-Type: application/jso
 
 `root` también puede venir de `SMART_GALLERY_ANALYZE_ROOT`.
 
+Con `--cache archivo.json` (o `SMART_GALLERY_ANALYZE_CACHE`), las fotos que no han cambiado
+no se vuelven a abrir. El informe es el mismo. Guarda el archivo fuera de la fototeca:
+lleva los nombres de las fotos y sus fechas.
+
 ## Qué devuelve
 
 Inventario (fotos, vídeos, capturas, bytes), fotos nuevas desde `--since`

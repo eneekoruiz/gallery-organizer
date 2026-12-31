@@ -7,6 +7,7 @@ Dos niveles:
    (se cuentan las llamadas a _sha256/_dhash/_taken_at: valor medible,
    no dependiente del reloj).
 """
+import importlib
 import json
 import sys
 import tempfile
@@ -60,18 +61,19 @@ class TestIncrementalCacheUnit(unittest.TestCase):
         cache = IncrementalCache(self.path)
         self.assertEqual(len(cache), 0)
         self.path.write_text(json.dumps(
-            {"version": CACHE_VERSION + 99, "entries": {"a.jpg": {}}}),
+            {"version": CACHE_VERSION + 99, "roots": {"": {"a.jpg": {}}}}),
             encoding="utf-8")
         self.assertEqual(len(IncrementalCache(self.path)), 0)
 
     def test_invalid_entries_are_misses_not_crashes(self):
-        self.path.write_text(json.dumps({"version": CACHE_VERSION, "entries": {
+        self.path.write_text(json.dumps({"version": CACHE_VERSION, "roots": {"": {
             "mala.jpg": {"size": 1, "mtime_ns": 2, "sha256": "no-es-hex"},
             "naive.jpg": {"size": 1, "mtime_ns": 2,
                           "taken_at": "2026-01-02T03:04:05"},  # sin zona
             "bool.jpg": {"size": 1, "mtime_ns": 2, "dhash": True},
-        }}), encoding="utf-8")
+        }}}), encoding="utf-8")
         cache = IncrementalCache(self.path)
+        self.assertEqual(len(cache), 3)
         for rel in ("mala.jpg", "naive.jpg", "bool.jpg"):
             self.assertIsNone(cache.get(rel, 1, 2), rel)
 
@@ -131,7 +133,7 @@ class TestAnalyzeWithCache(unittest.TestCase):
         return report
 
     def test_same_report_and_second_pass_opens_nothing(self):
-        from smart_gallery import analyze as analyze_mod
+        analyze_mod = importlib.import_module("smart_gallery.analyze")
         plain = analyze_mod.analyze(self.root, profile="plena")
         first = analyze_mod.analyze(self.root, profile="plena",
                                      cache_path=self.cache_path)
@@ -152,7 +154,7 @@ class TestAnalyzeWithCache(unittest.TestCase):
                          self._strip_volatile(second))
 
     def test_changed_photo_is_rehashed_others_are_not(self):
-        from smart_gallery import analyze as analyze_mod
+        analyze_mod = importlib.import_module("smart_gallery.analyze")
         analyze_mod.analyze(self.root, profile="plena",
                             cache_path=self.cache_path)
         _make_photo(self.root / "Viajes" / "c.jpg", color=(200, 10, 10),
@@ -165,7 +167,7 @@ class TestAnalyzeWithCache(unittest.TestCase):
         self.assertEqual(report["totals"]["photos"], 4)
 
     def test_night_profile_keeps_cached_dhash(self):
-        from smart_gallery import analyze as analyze_mod
+        analyze_mod = importlib.import_module("smart_gallery.analyze")
         analyze_mod.analyze(self.root, profile="plena",
                             cache_path=self.cache_path)
         analyze_mod.analyze(self.root, profile="noche",
@@ -177,15 +179,25 @@ class TestAnalyzeWithCache(unittest.TestCase):
         self.assertEqual(dha.call_count, 0)
 
     def test_deleted_photo_is_pruned(self):
-        from smart_gallery import analyze as analyze_mod
+        analyze_mod = importlib.import_module("smart_gallery.analyze")
         analyze_mod.analyze(self.root, profile="plena",
                             cache_path=self.cache_path)
         (self.root / "Viajes" / "c.jpg").unlink()
         analyze_mod.analyze(self.root, profile="plena",
                             cache_path=self.cache_path)
         data = json.loads(self.cache_path.read_text(encoding="utf-8"))
-        self.assertNotIn("Viajes/c.jpg", data["entries"])
-        self.assertEqual(len(data["entries"]), 3)
+        (entries,) = data["roots"].values()
+        self.assertNotIn("Viajes/c.jpg", entries)
+        self.assertEqual(len(entries), 3)
+
+    def test_each_folder_keeps_its_own_part_and_the_file_does_not_tell_which(self):
+        analyze_mod = importlib.import_module("smart_gallery.analyze")
+        analyze_mod.analyze(self.root, profile="plena", cache_path=self.cache_path)
+        analyze_mod.analyze(self.root / "Viajes", profile="plena", cache_path=self.cache_path)
+        with mock.patch.object(analyze_mod, "_sha256", wraps=analyze_mod._sha256) as sha:
+            analyze_mod.analyze(self.root, profile="plena", cache_path=self.cache_path)
+        self.assertEqual(sha.call_count, 0)
+        self.assertNotIn(self.root.name, self.cache_path.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
