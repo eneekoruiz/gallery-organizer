@@ -16,6 +16,8 @@ def main(argv=None) -> int:
     analyze_cmd.add_argument("--since", help="Fotos nuevas desde esta fecha ISO (watermark)")
     analyze_cmd.add_argument("--profile", choices=["plena", "silencioso", "noche"],
                              help="Potencia según presencia (o SMART_GALLERY_POWER_PROFILE)")
+    analyze_cmd.add_argument("--cache", help="Archivo donde recordar lo ya calculado, para no volver a abrir "
+                             "las fotos sin cambios (o SMART_GALLERY_ANALYZE_CACHE)")
     analyze_cmd.add_argument("--json", action="store_true", help="Salida JSON (único formato)")
     args = parser.parse_args(argv)
 
@@ -23,7 +25,8 @@ def main(argv=None) -> int:
         if not args.root:
             parser.error("analyze necesita --root o SMART_GALLERY_ANALYZE_ROOT")
         try:
-            report = analyze(args.root, since=args.since, profile=args.profile)
+            report = analyze(args.root, since=args.since, profile=args.profile,
+                             cache_path=args.cache)
         except ValueError as error:
             print(json.dumps({"error": str(error)}), file=sys.stderr)
             return 2

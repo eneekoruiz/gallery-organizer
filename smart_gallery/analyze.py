@@ -93,7 +93,14 @@ POWER_PROFILES = {
 }
 
 
-def analyze(root, since: str | None = None, profile: str | None = None) -> dict:
+def analyze(root, since: str | None = None, profile: str | None = None,
+            cache_path=None) -> dict:
+    # Con caché, las fotos que no han cambiado no se vuelven a abrir; el informe es el mismo.
+    cache = None
+    cache_path = cache_path or os.getenv("SMART_GALLERY_ANALYZE_CACHE")
+    if cache_path:
+        from smart_gallery.incremental_cache import IncrementalCache
+        cache = IncrementalCache(cache_path, root)
     profile = (profile or os.getenv("SMART_GALLERY_POWER_PROFILE", "silencioso")).lower()
     if profile not in POWER_PROFILES:
         raise ValueError(f"Perfil de potencia desconocido: {profile}")
@@ -121,7 +128,8 @@ def analyze(root, since: str | None = None, profile: str | None = None) -> dict:
             if ext not in PHOTO_EXTS and ext not in VIDEO_EXTS:
                 continue
             try:
-                size = path.stat().st_size
+                stat = path.stat()
+                size = stat.st_size
             except OSError:
                 continue
             rel = path.relative_to(root).as_posix()
@@ -134,16 +142,30 @@ def analyze(root, since: str | None = None, profile: str | None = None) -> dict:
                 screenshots += 1
             top = rel.split("/")[0] if "/" in rel else "(raíz)"
             classifications[top] += 1
-            taken = _taken_at(path)
+            entry = cache.get(rel, size, stat.st_mtime_ns) if cache else None
+            if entry is not None and entry.taken_at:
+                taken = datetime.fromisoformat(entry.taken_at)
+            else:
+                taken = _taken_at(path)
             if since_dt and taken >= since_dt:
                 new_count += 1
-            jobs.append((path, rel, size, taken))
+            jobs.append((path, rel, size, taken, stat.st_mtime_ns, entry))
 
     def _hash_job(job):
-        path, rel, size, taken = job
-        digest = _sha256(path)
+        path, rel, size, taken, mtime_ns, entry = job
+        digest = entry.sha256 if entry is not None and entry.sha256 else _sha256(path)
         ref = {"hash": digest[:16], "relativePath": rel, "bytes": size}
-        dhash = _dhash(path) if power["bursts"] else None
+        if not power["bursts"]:
+            dhash = None
+        elif entry is not None and entry.dhash is not None:
+            dhash = entry.dhash
+        else:
+            dhash = _dhash(path)
+        if cache is not None:
+            # put fusiona sin borrar campos conocidos (p. ej. el dHash en
+            # perfil noche, que no lo calcula).
+            cache.put(rel, size, mtime_ns, sha256=digest, dhash=dhash,
+                      taken_at=taken.isoformat())
         return digest, ref, taken, dhash, size
 
     workers = power["workers"] or min(8, (os.cpu_count() or 2))
@@ -153,6 +175,9 @@ def analyze(root, since: str | None = None, profile: str | None = None) -> dict:
             results = list(pool.map(_hash_job, jobs))
     else:
         results = [_hash_job(job) for job in jobs]
+    if cache is not None:
+        cache.prune(job[1] for job in jobs)
+        cache.save()  # si falla, el informe sale igual: caché es optimización
     for digest, ref, taken, dhash, size in results:
         by_hash[digest].append(ref)
         if dhash is not None:
